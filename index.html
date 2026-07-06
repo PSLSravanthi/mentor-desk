@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MentorDesk — Your Final Stop for Job Change Preparation</title>
+  <meta name="description" content="MentorDesk helps candidates prepare for interviews, improve answers, check ATS scores, and tailor resumes to job descriptions — for every domain." />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+
+  <!-- ===== Header / Navigation ===== -->
+  <header class="site-header">
+    <div class="container nav-wrap">
+      <a href="#/" class="brand" data-link>
+        <span class="brand-mark">M</span>
+        <span class="brand-name">Mentor<span>Desk</span></span>
+      </a>
+      <nav class="main-nav" id="mainNav">
+        <a href="#/" data-link data-route="home">Home</a>
+        <a href="#/interview-prep" data-link data-route="interview-prep">Interview Prep</a>
+        <a href="#/company-prep" data-link data-route="company-prep">Company Prep</a>
+        <a href="#/answer-coach" data-link data-route="answer-coach">Answer Coach</a>
+        <a href="#/ats-score" data-link data-route="ats-score">ATS Score</a>
+        <a href="#/resume-tailor" data-link data-route="resume-tailor">Resume Tailor</a>
+      </nav>
+      <button class="nav-toggle" id="navToggle" aria-label="Toggle navigation" aria-expanded="false">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ===== HOME ===== -->
+    <section class="page active" id="page-home">
+      <div class="hero">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <div class="profile-strip" id="profileStrip" hidden></div>
+            <span class="eyebrow">Interview prep · Resume tailoring · ATS insights</span>
+            <h1>Your final destination for a <em>successful job change</em></h1>
+            <p>Whether you're in tech, finance, healthcare, marketing, or any other field — MentorDesk gives you everything you need to walk into your next interview prepared and confident.</p>
+            <div class="hero-actions">
+              <a href="#/interview-prep" class="btn btn-primary" data-link>Start Preparing</a>
+              <a href="#/ats-score" class="btn btn-ghost" data-link>Check My ATS Score</a>
+            </div>
+            <ul class="hero-stats">
+              <li><strong>250+</strong><span>Practice questions</span></li>
+              <li><strong>9</strong><span>Career domains</span></li>
+              <li><strong>8</strong><span>Top companies</span></li>
+              <li><strong>100%</strong><span>Free &amp; private</span></li>
+            </ul>
+          </div>
+          <div class="hero-card" aria-hidden="true">
+            <div class="mock-card">
+              <div class="mock-header">
+                <span class="mock-dot"></span><span class="mock-dot"></span><span class="mock-dot"></span>
+              </div>
+              <div class="mock-score-ring">
+                <svg viewBox="0 0 120 120">
+                  <circle class="ring-bg" cx="60" cy="60" r="52"></circle>
+                  <circle class="ring-val" cx="60" cy="60" r="52"></circle>
+                </svg>
+                <div class="mock-score-label"><strong>86</strong><span>ATS Score</span></div>
+              </div>
+              <div class="mock-lines">
+                <div class="mock-line w80"></div>
+                <div class="mock-line w60"></div>
+                <div class="mock-line w70"></div>
+              </div>
+              <div class="mock-chips">
+                <span class="chip chip-good">leadership ✓</span>
+                <span class="chip chip-good">python ✓</span>
+                <span class="chip chip-bad">kubernetes ✗</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="container section">
+        <h2 class="section-title">Everything you need, in one desk</h2>
+        <p class="section-sub">Five focused tools that take you from "thinking about a change" to "signed the offer".</p>
+        <div class="feature-grid">
+          <a href="#/interview-prep" class="feature-card" data-link>
+            <div class="feature-icon">🎯</div>
+            <h3>Interview Prep</h3>
+            <p>Practice curated questions for your domain and experience level — read aloud to you, answered with your voice.</p>
+            <span class="feature-link">Practice now →</span>
+          </a>
+          <a href="#/company-prep" class="feature-card" data-link>
+            <div class="feature-icon">🏢</div>
+            <h3>Company Prep</h3>
+            <p>Target a specific company — their values, interview stages, and the questions they actually ask.</p>
+            <span class="feature-link">Pick a company →</span>
+          </a>
+          <a href="#/answer-coach" class="feature-card" data-link>
+            <div class="feature-icon">💬</div>
+            <h3>Answer Coach</h3>
+            <p>Paste your answer and get instant STAR-method feedback — structure, impact, filler words, and confidence.</p>
+            <span class="feature-link">Improve my answer →</span>
+          </a>
+          <a href="#/ats-score" class="feature-card" data-link>
+            <div class="feature-icon">📊</div>
+            <h3>ATS Score Review</h3>
+            <p>See how your resume scores against a job description before a recruiter ever does — keywords, sections, formatting.</p>
+            <span class="feature-link">Check my score →</span>
+          </a>
+          <a href="#/resume-tailor" class="feature-card" data-link>
+            <div class="feature-icon">📝</div>
+            <h3>Resume Tailor</h3>
+            <p>Get concrete suggestions to align your resume with any job description — missing skills, bullet rewrites, and a tailored summary.</p>
+            <span class="feature-link">Tailor my resume →</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="how-band">
+        <div class="container section">
+          <h2 class="section-title">How MentorDesk works</h2>
+          <div class="steps-grid">
+            <div class="step"><span class="step-num">1</span><h4>Pick your target role</h4><p>Choose your domain — engineering, product, sales, finance, healthcare, and more.</p></div>
+            <div class="step"><span class="step-num">2</span><h4>Score &amp; tailor your resume</h4><p>Run your resume against the job description, fix gaps, and beat the ATS filter.</p></div>
+            <div class="step"><span class="step-num">3</span><h4>Practice real questions</h4><p>Drill domain-specific and behavioral questions with model-answer guidance.</p></div>
+            <div class="step"><span class="step-num">4</span><h4>Polish your answers</h4><p>Refine your responses with instant STAR feedback until they're interview-ready.</p></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="container section">
+        <h2 class="section-title">Built for every domain</h2>
+        <p class="section-sub">Job changes aren't just for engineers. MentorDesk covers the questions and keywords that matter in your field.</p>
+        <div class="domain-strip" id="domainStrip"></div>
+      </div>
+
+      <div class="cta-band">
+        <div class="container cta-inner">
+          <h2>Ready for your next chapter?</h2>
+          <p>Everything runs right in your browser — nothing is uploaded, nothing is stored. Your career data stays yours.</p>
+          <a href="#/ats-score" class="btn btn-light" data-link>Get Started Free</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== INTERVIEW PREP ===== -->
+    <section class="page" id="page-interview-prep">
+      <div class="container section">
+        <div class="page-head">
+          <h1>Interview Prep</h1>
+          <p>Pick your domain and drill real interview questions. Reveal the guidance to learn what a strong answer covers, then practice it in the <a href="#/answer-coach" data-link>Answer Coach</a>.</p>
+        </div>
+        <p class="friendly-note" id="prepFriendly" hidden></p>
+        <div class="section-row">
+          <span class="section-label">Focus area</span>
+          <div class="chip-row" id="sectionChips"></div>
+        </div>
+        <div class="toolbar">
+          <div class="chip-row" id="domainChips"></div>
+          <select id="levelSelect" class="select">
+            <option value="all">All levels</option>
+            <option value="entry">Entry level</option>
+            <option value="mid">Mid level</option>
+            <option value="senior">Senior level</option>
+          </select>
+        </div>
+        <div class="q-count" id="qCount"></div>
+        <div class="question-list" id="questionList"></div>
+      </div>
+    </section>
+
+    <!-- ===== COMPANY PREP ===== -->
+    <section class="page" id="page-company-prep">
+      <div class="container section">
+        <div class="page-head">
+          <h1>Company Prep</h1>
+          <p>Every company runs interviews differently. Pick your target company to see what they value, how their process works, and the questions they actually ask — then practice each one out loud with the mic.</p>
+        </div>
+        <div id="companyHome">
+          <div class="company-grid" id="companyGrid"></div>
+          <div class="result-card">
+            <h3>🧰 Interviewing somewhere else? Use this research checklist</h3>
+            <ul class="tip-list">
+              <li>Read the company's mission, values, and latest funding/earnings news — reference them in your "Why us?" answer.</li>
+              <li>Study the last 3 months of company news: product launches, leadership changes, big wins.</li>
+              <li>Scan employee reviews (Glassdoor, AmbitionBox) for recurring interview questions for your exact role.</li>
+              <li>Look up your interviewers on LinkedIn — shared context makes stronger conversations.</li>
+              <li>Prepare 3 thoughtful questions to ask them; "no questions" reads as low interest.</li>
+              <li>Rehearse your answers out loud with the 🎤 mic in the <a href="#/answer-coach" data-link>Answer Coach</a> — speaking beats reading.</li>
+            </ul>
+          </div>
+        </div>
+        <div id="companyDetail" hidden></div>
+      </div>
+    </section>
+
+    <!-- ===== ANSWER COACH ===== -->
+    <section class="page" id="page-answer-coach">
+      <div class="container section">
+        <div class="page-head">
+          <h1>Answer Coach</h1>
+          <p>Get instant feedback on structure (STAR method), impact, and delivery. Use the 🔊 button to hear the question read aloud and the 🎤 mic to answer out loud — just like a real interview. Works for any domain.</p>
+        </div>
+        <div class="tool-grid">
+          <div class="tool-input">
+            <label for="answerQuestion">The question you're answering <span class="optional">(optional)</span></label>
+            <input type="text" id="answerQuestion" class="input" placeholder="e.g. Tell me about a time you handled a difficult stakeholder" />
+            <label for="answerText">Your answer</label>
+            <div class="voice-bar">
+              <button type="button" class="mic-btn" id="micBtn" title="Answer with your voice">🎤</button>
+              <button type="button" class="btn btn-ghost btn-small" id="readQBtn">🔊 Read question</button>
+              <span class="voice-status" id="voiceStatus">Tap the mic to answer out loud — your words appear below.</span>
+            </div>
+            <textarea id="answerText" class="textarea" rows="10" placeholder="Type, paste, or speak your answer here…"></textarea>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="analyzeAnswerBtn">Analyze My Answer</button>
+              <button class="btn btn-ghost" id="sampleAnswerBtn">Load Sample Answer</button>
+            </div>
+          </div>
+          <div class="tool-output" id="answerResults">
+            <div class="placeholder-box">
+              <span class="placeholder-icon">💬</span>
+              <p>Your feedback will appear here — STAR structure, impact score, filler words, and concrete suggestions.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== ATS SCORE ===== -->
+    <section class="page" id="page-ats-score">
+      <div class="container section">
+        <div class="page-head">
+          <h1>ATS Score Review</h1>
+          <p>Applicant Tracking Systems filter resumes before a human sees them. Paste your resume and the job description to see your match score and exactly what's missing. Everything is analyzed locally in your browser.</p>
+        </div>
+        <div class="tool-grid">
+          <div class="tool-input">
+            <label for="atsResume">Your resume (paste as text)</label>
+            <textarea id="atsResume" class="textarea" rows="9" placeholder="Paste your full resume text here…"></textarea>
+            <label for="atsJd">Job description</label>
+            <textarea id="atsJd" class="textarea" rows="7" placeholder="Paste the job description here…"></textarea>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="analyzeAtsBtn">Calculate ATS Score</button>
+              <button class="btn btn-ghost" id="sampleAtsBtn">Load Sample Data</button>
+            </div>
+          </div>
+          <div class="tool-output" id="atsResults">
+            <div class="placeholder-box">
+              <span class="placeholder-icon">📊</span>
+              <p>Your ATS report will appear here — overall score, matched &amp; missing keywords, and section checks.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== RESUME TAILOR ===== -->
+    <section class="page" id="page-resume-tailor">
+      <div class="container section">
+        <div class="page-head">
+          <h1>Resume Tailor</h1>
+          <p>Get a concrete action plan to align your resume with a specific job description — prioritized keywords to add, suggested bullet points, and a tailored professional summary you can edit.</p>
+        </div>
+        <div class="tool-grid">
+          <div class="tool-input">
+            <label for="tailorResume">Your resume (paste as text)</label>
+            <textarea id="tailorResume" class="textarea" rows="9" placeholder="Paste your full resume text here…"></textarea>
+            <label for="tailorJd">Target job description</label>
+            <textarea id="tailorJd" class="textarea" rows="7" placeholder="Paste the job description here…"></textarea>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="tailorBtn">Generate Tailoring Plan</button>
+              <button class="btn btn-ghost" id="sampleTailorBtn">Load Sample Data</button>
+            </div>
+          </div>
+          <div class="tool-output" id="tailorResults">
+            <div class="placeholder-box">
+              <span class="placeholder-icon">📝</span>
+              <p>Your tailoring plan will appear here — keywords to add, bullet suggestions, and a tailored summary.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <!-- ===== LOGIN ===== -->
+    <section class="page" id="page-login">
+      <div class="container section auth-wrap">
+        <div class="auth-card">
+          <h1>Welcome to MentorDesk</h1>
+          <p>Sign in to get every question, hint, and tool tailored to your resume, target role, and dream companies.</p>
+          <div class="social-btns" id="socialBtns">
+            <button type="button" class="btn-social" id="googleBtn">
+              <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.7-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 40.2 44 35 44 24c0-1.3-.1-2.7-.4-3.9z"/></svg>
+              Continue with Google
+            </button>
+            <button type="button" class="btn-social" id="linkedinBtn">
+              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#0A66C2" d="M20.45 20.45h-3.55v-5.57c0-1.33-.03-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.36V9h3.41v1.56h.05c.47-.9 1.63-1.85 3.36-1.85 3.6 0 4.27 2.37 4.27 5.45v6.29zM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.72v20.55C0 23.22.79 24 1.77 24h20.45c.98 0 1.78-.78 1.78-1.73V1.72C24 .77 23.2 0 22.22 0z"/></svg>
+              Continue with LinkedIn
+            </button>
+          </div>
+          <div class="auth-divider" id="authDivider"><span>or use email</span></div>
+          <div id="socialPanel" hidden>
+            <p class="social-title" id="socialTitle"></p>
+            <label for="socialName">Your name</label>
+            <input type="text" id="socialName" class="input" placeholder="e.g. Priya Sharma" />
+            <label for="socialEmail" id="socialEmailLabel">Your email</label>
+            <input type="email" id="socialEmail" class="input" placeholder="you@gmail.com" />
+            <p class="auth-error" id="socialError"></p>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary" id="socialContinue">Continue</button>
+              <button type="button" class="btn btn-ghost" id="socialCancel">Back</button>
+            </div>
+            <p class="auth-note">This simulates Google/LinkedIn sign-in for the demo — no real account is contacted, and your details stay in this browser. Plug in real OAuth client IDs to go live.</p>
+          </div>
+          <div class="auth-tabs">
+            <button type="button" id="tabSignin" class="active">Sign in</button>
+            <button type="button" id="tabSignup">Create account</button>
+          </div>
+          <form id="authForm" novalidate>
+            <div id="nameField" hidden>
+              <label for="authName">Full name</label>
+              <input type="text" id="authName" class="input" autocomplete="name" placeholder="e.g. Priya Sharma" />
+            </div>
+            <label for="authEmail">Email</label>
+            <input type="email" id="authEmail" class="input" autocomplete="email" placeholder="you@example.com" />
+            <label for="authPass">Password</label>
+            <input type="password" id="authPass" class="input" autocomplete="current-password" placeholder="At least 4 characters" />
+            <p class="auth-error" id="authError"></p>
+            <button class="btn btn-primary" type="submit" id="authSubmit">Sign in</button>
+          </form>
+          <p class="auth-note" id="authFootnote">Demo login — your account, resume, and preferences live only in this browser (localStorage). Nothing is uploaded anywhere.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== ONBOARDING / PREFERENCES ===== -->
+    <section class="page" id="page-onboarding">
+      <div class="container section">
+        <div class="onboarding-narrow">
+          <div class="page-head">
+            <h1>Set up your prep profile</h1>
+            <p>Three quick steps. MentorDesk uses this to tailor every question, answer skeleton, and tool to you — and it never leaves your browser.</p>
+          </div>
+          <div class="ob-card">
+            <div class="ob-step"><span class="step-num">1</span><h3>Your resume</h3></div>
+            <p class="ob-sub">Paste it once — we'll pull your key skills from it, and the ATS Score and Resume Tailor will use it automatically.</p>
+            <textarea id="obResume" class="textarea" rows="8" placeholder="Paste your full resume text…"></textarea>
+            <button type="button" class="btn btn-ghost btn-small" id="obSampleBtn">Load sample resume</button>
+          </div>
+          <div class="ob-card">
+            <div class="ob-step"><span class="step-num">2</span><h3>Your target role</h3></div>
+            <div class="ob-grid">
+              <div>
+                <label for="obRole">Role you're aiming for</label>
+                <input type="text" id="obRole" class="input" placeholder="e.g. Senior Business Analyst" />
+              </div>
+              <div>
+                <label for="obDomain">Domain</label>
+                <select id="obDomain" class="select"></select>
+              </div>
+              <div>
+                <label for="obLevel">Experience level</label>
+                <select id="obLevel" class="select">
+                  <option value="entry">Entry level</option>
+                  <option value="mid" selected>Mid level</option>
+                  <option value="senior">Senior level</option>
+                </select>
+              </div>
+            </div>
+          </div>
+          <div class="ob-card">
+            <div class="ob-step"><span class="step-num">3</span><h3>Target companies <span class="optional">(pick any that apply)</span></h3></div>
+            <p class="ob-sub">We'll pin these in Company Prep and weave their interview style into your coaching.</p>
+            <div class="chip-row" id="obCompanies"></div>
+          </div>
+          <p class="auth-error" id="obError"></p>
+          <button class="btn btn-primary" id="obSaveBtn">Save &amp; personalize my prep</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div>
+        <a href="#/" class="brand" data-link>
+          <span class="brand-mark">M</span>
+          <span class="brand-name">Mentor<span>Desk</span></span>
+        </a>
+        <p class="footer-tag">The final destination for anyone preparing for a job change — in any domain.</p>
+      </div>
+      <div>
+        <h5>Tools</h5>
+        <a href="#/interview-prep" data-link>Interview Prep</a>
+        <a href="#/company-prep" data-link>Company Prep</a>
+        <a href="#/answer-coach" data-link>Answer Coach</a>
+        <a href="#/ats-score" data-link>ATS Score</a>
+        <a href="#/resume-tailor" data-link>Resume Tailor</a>
+      </div>
+      <div>
+        <h5>Privacy</h5>
+        <p class="footer-note">All analysis happens locally in your browser. Your resume and answers are never uploaded or stored.</p>
+      </div>
+    </div>
+    <div class="container footer-bottom">© <span id="year"></span> MentorDesk. Prepare with confidence.</div>
+  </footer>
+
+  <script src="js/data.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
