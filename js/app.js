@@ -1,59 +1,8 @@
-/* ===== MentorDesk app: routing, question bank, analyzers ===== */
+/* ===== MentorDesk app: routing, rendering, and API-backed personalization ===== */
 
 // ---------- Helpers ----------
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
-function tokenize(text) {
-  return text.toLowerCase().replace(/[^a-z0-9+#./\s-]/g, " ").split(/\s+/).filter(Boolean);
-}
-
-/* Extract weighted keywords from a JD: multi-word skill phrases first, then single words. */
-function extractKeywords(jdText) {
-  const lower = jdText.toLowerCase();
-  const found = new Map(); // keyword -> weight
-
-  SKILL_PHRASES.forEach((phrase) => {
-    if (lower.includes(phrase)) found.set(phrase, 3);
-  });
-
-  const counts = new Map();
-  tokenize(lower).forEach((w) => {
-    const word = w.replace(/^[-.]+|[-.]+$/g, "");
-    if (word.length < 2 || STOPWORDS.has(word) || /^\d+$/.test(word)) return;
-    counts.set(word, (counts.get(word) || 0) + 1);
-  });
-
-  [...counts.entries()]
-    .filter(([w, c]) => c >= 2 || w.length > 3)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 30)
-    .forEach(([w, c]) => {
-      // skip single words already covered by a matched phrase
-      for (const p of found.keys()) if (p.includes(w)) return;
-      found.set(w, Math.min(c, 3));
-    });
-
-  return found;
-}
-
-function resumeHasKeyword(resumeLower, kw) {
-  if (kw.includes(" ") || kw.includes("/")) return resumeLower.includes(kw);
-  return new RegExp("(^|[^a-z0-9])" + kw.replace(/[.+#]/g, "\\$&") + "([^a-z0-9]|s\\b|$)", "i").test(resumeLower);
-}
-
-function matchKeywords(resumeText, keywordMap) {
-  const resumeLower = resumeText.toLowerCase();
-  const matched = [], missing = [];
-  let got = 0, total = 0;
-  keywordMap.forEach((weight, kw) => {
-    total += weight;
-    if (resumeHasKeyword(resumeLower, kw)) { matched.push(kw); got += weight; }
-    else missing.push({ kw, weight });
-  });
-  missing.sort((a, b) => b.weight - a.weight);
-  return { matched, missing: missing.map((m) => m.kw), pct: total ? Math.round((got / total) * 100) : 0 };
-}
 
 function scoreColor(score) {
   return score >= 75 ? "var(--good)" : score >= 50 ? "var(--warn)" : "var(--bad)";
@@ -79,6 +28,9 @@ function barHTML(label, value) {
   </div>`;
 }
 
+function loadingCard(msg) { return `<div class="placeholder-box"><p>${esc(msg || "Loading…")}</p></div>`; }
+function errorCard(msg) { return `<div class="result-card"><h3>🙁 Something went wrong</h3><p style="color:var(--ink-soft);font-size:14px">${esc(msg)}</p></div>`; }
+
 // ---------- SPA routing ----------
 const ROUTES = ["home", "interview-prep", "company-prep", "answer-coach", "ats-score", "resume-tailor", "login", "onboarding"];
 const PROTECTED = ["interview-prep", "company-prep", "answer-coach", "ats-score", "resume-tailor", "onboarding"];
@@ -92,15 +44,17 @@ function navigate() {
     route = "login";
   } else if (route === "login" && currentUser) {
     route = "home";
-  } else if (PROTECTED.includes(route) && route !== "onboarding" && currentUser && !currentUser.profile) {
+  } else if (PROTECTED.includes(route) && route !== "onboarding" && currentUser && !currentUser.hasProfile) {
     route = "onboarding"; // profile not set up yet — finish it first
   }
   if (window.speechSynthesis) window.speechSynthesis.cancel();
+
   // saved resume flows into the resume tools automatically
-  if (currentUser && currentUser.profile && currentUser.profile.resume) {
-    if (route === "ats-score" && !$("#atsResume").value.trim()) $("#atsResume").value = currentUser.profile.resume;
-    if (route === "resume-tailor" && !$("#tailorResume").value.trim()) $("#tailorResume").value = currentUser.profile.resume;
+  if (currentUser && currentProfile && currentProfile.resume) {
+    if (route === "ats-score" && !$("#atsResume").value.trim()) $("#atsResume").value = currentProfile.resume;
+    if (route === "resume-tailor" && !$("#tailorResume").value.trim()) $("#tailorResume").value = currentProfile.resume;
   }
+
   document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
   const page = $("#page-" + route);
   if (page) page.classList.add("active");
@@ -108,6 +62,10 @@ function navigate() {
   $("#mainNav").classList.remove("open");
   $("#navToggle").classList.remove("open");
   $("#navToggle").setAttribute("aria-expanded", "false");
+
+  if (route === "interview-prep") { renderChips(); renderQuestions(); }
+  else if (route === "company-prep") { $("#companyDetail").hidden = true; $("#companyHome").hidden = false; renderCompanyGrid(); }
+
   window.scrollTo({ top: 0 });
 }
 
@@ -120,25 +78,49 @@ $("#navToggle").addEventListener("click", () => {
   btn.setAttribute("aria-expanded", String(open));
 });
 
-// ---------- Auth (demo: accounts live in this browser's localStorage only) ----------
-let currentUser = null;
+// ---------- Auth (real accounts via the MentorDesk API — see js/api.js) ----------
+let currentUser = null;    // { id, name, email, provider, hasProfile }
+let currentProfile = null; // { resume, role, domain, level, companies, skills, updatedAt }
 
-function getUsers() { try { return JSON.parse(localStorage.getItem("md_users") || "{}"); } catch { return {}; } }
-function saveUser(user) {
-  const users = getUsers();
-  users[user.email] = user;
-  localStorage.setItem("md_users", JSON.stringify(users));
-}
-function loadSession() {
-  const email = localStorage.getItem("md_session");
-  if (email) currentUser = getUsers()[email] || null;
-}
 function firstName() { return currentUser ? currentUser.name.split(/\s+/)[0] : ""; }
 
-function logout() {
-  localStorage.removeItem("md_session");
+function isAuthExpired(err) { return err instanceof Api.ApiError && err.status === 401; }
+
+function handleSessionExpired() {
+  Api.clearToken();
   currentUser = null;
-  // clear personal data out of the tool inputs
+  currentProfile = null;
+  invalidateCoachingBlock();
+  updateAuthUI();
+  pendingRoute = (location.hash.replace(/^#\//, "") || null);
+  location.hash = "#/login";
+  navigate();
+}
+
+async function refreshCurrentProfile() {
+  if (!currentUser || !currentUser.hasProfile) { currentProfile = null; return; }
+  try { currentProfile = await Api.getProfile(); }
+  catch { currentProfile = null; }
+}
+
+async function initSession() {
+  const token = Api.getToken();
+  if (!token) return;
+  try {
+    currentUser = await Api.me();
+    await refreshCurrentProfile();
+  } catch {
+    Api.clearToken();
+    currentUser = null;
+    currentProfile = null;
+  }
+}
+
+function logout() {
+  Api.clearToken();
+  currentUser = null;
+  currentProfile = null;
+  invalidateCoachingBlock();
   ["#atsResume", "#atsJd", "#tailorResume", "#tailorJd", "#answerText", "#answerQuestion"].forEach((s) => { $(s).value = ""; });
   updateAuthUI();
   applyProfileDefaults();
@@ -157,35 +139,37 @@ function setAuthMode(mode) {
 $("#tabSignin").addEventListener("click", () => setAuthMode("signin"));
 $("#tabSignup").addEventListener("click", () => setAuthMode("signup"));
 
-$("#authForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const name = $("#authName").value.trim();
-  const email = $("#authEmail").value.trim().toLowerCase();
-  const pass = $("#authPass").value;
-  const err = (msg) => { $("#authError").textContent = msg; };
-  if (!/^[\w.+-]+@[\w-]+\.[a-z]{2,}$/i.test(email)) return err("Enter a valid email address.");
-  if (pass.length < 4) return err("Password must be at least 4 characters.");
-  const users = getUsers();
-  if (authMode === "signup") {
-    if (!name) return err("Tell us your name.");
-    if (users[email]) return err("An account with this email already exists — sign in instead.");
-    currentUser = { name, email, pass: btoa(pass), profile: null };
-    saveUser(currentUser);
-  } else {
-    const user = users[email];
-    if (user && user.provider) return err(`This account signs in with ${user.provider === "google" ? "Google" : "LinkedIn"} — use the button above. 🙂`);
-    if (!user || user.pass !== btoa(pass)) return err("Hmm, that email and password don't match. Give it another try?");
-    currentUser = user;
-  }
-  localStorage.setItem("md_session", email);
-  $("#authPass").value = "";
+async function completeLogin(authResponse) {
+  Api.setToken(authResponse.token);
+  currentUser = authResponse.user;
+  await refreshCurrentProfile();
+  invalidateCoachingBlock();
   updateAuthUI();
   applyProfileDefaults();
   prefillOnboarding();
-  const dest = currentUser.profile ? (pendingRoute || "") : "onboarding";
+  const dest = currentUser.hasProfile ? (pendingRoute || "") : "onboarding";
   pendingRoute = null;
   location.hash = "#/" + dest;
-  navigate(); // re-run even if the hash didn't change
+  navigate();
+}
+
+$("#authForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("#authName").value.trim();
+  const email = $("#authEmail").value.trim();
+  const pass = $("#authPass").value;
+  const err = (msg) => { $("#authError").textContent = msg; };
+  $("#authError").textContent = "";
+  $("#authSubmit").disabled = true;
+  try {
+    const resp = authMode === "signup" ? await Api.register(name, email, pass) : await Api.login(email, pass);
+    $("#authPass").value = "";
+    await completeLogin(resp);
+  } catch (ex) {
+    err(ex.message);
+  } finally {
+    $("#authSubmit").disabled = false;
+  }
 });
 
 // ---------- Social sign-in (simulated OAuth — swap in real client IDs to go live) ----------
@@ -212,33 +196,29 @@ $("#googleBtn").addEventListener("click", () => openSocialPanel("google"));
 $("#linkedinBtn").addEventListener("click", () => openSocialPanel("linkedin"));
 $("#socialCancel").addEventListener("click", () => toggleSocialPanel(false));
 
-$("#socialContinue").addEventListener("click", () => {
+$("#socialContinue").addEventListener("click", async () => {
   const name = $("#socialName").value.trim();
-  const email = $("#socialEmail").value.trim().toLowerCase();
+  const email = $("#socialEmail").value.trim();
   const err = (msg) => { $("#socialError").textContent = msg; };
-  if (!name) return err("Tell us your name so we can greet you properly. 🙂");
-  if (!/^[\w.+-]+@[\w-]+\.[a-z]{2,}$/i.test(email)) return err("Enter a valid email address.");
-  const users = getUsers();
-  currentUser = users[email] || { name, email, pass: null, provider: socialProvider, profile: null };
-  if (!currentUser.provider) currentUser.provider = socialProvider;
-  saveUser(currentUser);
-  localStorage.setItem("md_session", email);
-  toggleSocialPanel(false);
-  updateAuthUI();
-  applyProfileDefaults();
-  prefillOnboarding();
-  const dest = currentUser.profile ? (pendingRoute || "") : "onboarding";
-  pendingRoute = null;
-  location.hash = "#/" + dest;
-  navigate();
+  $("#socialError").textContent = "";
+  $("#socialContinue").disabled = true;
+  try {
+    const resp = await Api.socialLogin(name, email, socialProvider);
+    toggleSocialPanel(false);
+    await completeLogin(resp);
+  } catch (ex) {
+    err(ex.message);
+  } finally {
+    $("#socialContinue").disabled = false;
+  }
 });
 
 // ---------- Onboarding / preferences ----------
 let obSelectedCompanies = [];
 
 function buildOnboardingControls() {
-  $("#obDomain").innerHTML = DOMAINS.map((d) => `<option value="${d.id}">${esc(d.label)}</option>`).join("");
-  $("#obCompanies").innerHTML = COMPANIES.map((c) =>
+  $("#obDomain").innerHTML = DOMAIN_LIST.map((d) => `<option value="${d.id}">${esc(d.label)}</option>`).join("");
+  $("#obCompanies").innerHTML = COMPANY_LIST.map((c) =>
     `<button type="button" class="chip-btn" data-ob-company="${c.id}">${c.emoji} ${esc(c.name)}</button>`).join("");
 }
 
@@ -252,7 +232,7 @@ $("#obCompanies").addEventListener("click", (e) => {
 });
 
 function prefillOnboarding() {
-  const p = currentUser && currentUser.profile;
+  const p = currentProfile;
   obSelectedCompanies = p ? [...p.companies] : [];
   $("#obResume").value = p ? p.resume : "";
   $("#obRole").value = p ? p.role : "";
@@ -262,42 +242,38 @@ function prefillOnboarding() {
     chip.classList.toggle("active", obSelectedCompanies.includes(chip.dataset.obCompany)));
 }
 
-$("#obSampleBtn").addEventListener("click", () => { $("#obResume").value = SAMPLE_RESUME; });
+$("#obSampleBtn").addEventListener("click", async () => {
+  const s = await loadSamples();
+  $("#obResume").value = s.resume;
+});
 
-/* Pull the user's key skills out of their resume for personalization.
-   Single words only count if they're recognizable skills (KNOWN_SKILLS),
-   so generic words like "business" don't pollute the profile. */
-function deriveSkills(resumeText) {
-  const lower = resumeText.toLowerCase();
-  const skills = SKILL_PHRASES.filter((ph) => lower.includes(ph));
-  extractKeywords(resumeText).forEach((weight, kw) => {
-    if (skills.length >= 8 || kw.includes(" ") || !KNOWN_SKILLS.has(kw)) return;
-    if (!skills.some((s) => s.includes(kw))) skills.push(kw);
-  });
-  return skills.slice(0, 8);
-}
-
-$("#obSaveBtn").addEventListener("click", () => {
+$("#obSaveBtn").addEventListener("click", async () => {
   const resume = $("#obResume").value.trim();
   const role = $("#obRole").value.trim();
   const err = (msg) => { $("#obError").textContent = msg; };
-  if (resume.length < 100) return err("Paste your resume — at least a few lines, so we can personalize properly.");
-  if (!role) return err("Tell us the role you're targeting.");
   $("#obError").textContent = "";
-  currentUser.profile = {
-    resume, role,
-    domain: $("#obDomain").value,
-    level: $("#obLevel").value,
-    companies: [...obSelectedCompanies],
-    skills: deriveSkills(resume)
-  };
-  saveUser(currentUser);
-  updateAuthUI();
-  applyProfileDefaults();
-  const dest = pendingRoute || "";
-  pendingRoute = null;
-  location.hash = "#/" + dest;
-  navigate();
+  $("#obSaveBtn").disabled = true;
+  try {
+    currentProfile = await Api.saveProfile({
+      resume, role,
+      domain: $("#obDomain").value,
+      level: $("#obLevel").value,
+      companies: [...obSelectedCompanies]
+    });
+    currentUser = { ...currentUser, hasProfile: true };
+    invalidateCoachingBlock();
+    updateAuthUI();
+    applyProfileDefaults();
+    const dest = pendingRoute || "";
+    pendingRoute = null;
+    location.hash = "#/" + dest;
+    navigate();
+  } catch (ex) {
+    if (isAuthExpired(ex)) return handleSessionExpired();
+    err(ex.message);
+  } finally {
+    $("#obSaveBtn").disabled = false;
+  }
 });
 
 // ---------- Personalization ----------
@@ -313,11 +289,10 @@ function updateAuthUI() {
     nav.insertAdjacentHTML("beforeend", `<a href="#/login" data-link data-route="login" class="nav-auth-item nav-user">Sign in</a>`);
   }
   const strip = $("#profileStrip");
-  if (currentUser && currentUser.profile) {
-    const p = currentUser.profile;
-    const comps = p.companies.map((id) => (COMPANIES.find((c) => c.id === id) || {}).name).filter(Boolean);
+  if (currentUser && currentProfile) {
+    const comps = currentProfile.companies.map((id) => (COMPANY_LIST.find((c) => c.id === id) || {}).name).filter(Boolean);
     strip.hidden = false;
-    strip.innerHTML = `👋 Welcome back, <strong>${esc(firstName())}</strong> — preparing for <strong>${esc(p.role)}</strong>${comps.length ? ` at ${esc(comps.slice(0, 3).join(", "))}` : ""} · <a href="#/onboarding" data-link>Edit preferences</a>`;
+    strip.innerHTML = `👋 Welcome back, <strong>${esc(firstName())}</strong> — preparing for <strong>${esc(currentProfile.role)}</strong>${comps.length ? ` at ${esc(comps.slice(0, 3).join(", "))}` : ""} · <a href="#/onboarding" data-link>Edit preferences</a>`;
   } else if (currentUser) {
     strip.hidden = false;
     strip.innerHTML = `👋 Hi <strong>${esc(firstName())}</strong> — <a href="#/onboarding" data-link>finish setting up your profile</a> to personalize every question for you.`;
@@ -326,47 +301,56 @@ function updateAuthUI() {
   }
 }
 
-/* The per-question tailored coaching block, driven by the user's profile. */
-function personalBlock() {
+/* The per-question tailored coaching block, driven by the user's profile (server-computed). */
+function renderCoachingBlockHtml(block) {
   if (!currentUser) {
     return `<h5>✨ Make it yours</h5><p><a href="#/login" data-link>Sign in</a> and add your resume + target role to get this question tailored to you.</p>`;
   }
-  if (!currentUser.profile) {
+  if (!block || !block.hasProfile) {
     return `<h5>✨ Make it yours</h5><p><a href="#/onboarding" data-link>Finish your profile</a> to get this question tailored to your resume and target role.</p>`;
   }
-  const p = currentUser.profile;
-  const sk = p.skills.length ? p.skills : ["your strongest project"];
-  const comp = p.companies.length ? COMPANIES.find((c) => c.id === p.companies[0]) : null;
-  const levelNote =
-    p.level === "senior" ? "Emphasize scope — team size, budget, and cross-team influence." :
-    p.level === "entry" ? "Academic, internship, or personal projects count — pick your strongest." :
-    "Pick a story where you owned the outcome end-to-end.";
   return `
-    <h5>✨ Tailored for you — ${esc(p.role)}${comp ? " @ " + esc(comp.name) : ""}</h5>
-    <p>Anchor your story in your <strong>${sk.slice(0, 2).map(esc).join("</strong> or <strong>")}</strong> experience. ${esc(levelNote)}${comp ? " " + esc(comp.tips[0]) : ""}</p>
+    <h5>${esc(block.headline)}</h5>
+    <p>${esc(block.note)}</p>
     <h5>Your answer skeleton</h5>
     <ul>
-      <li><strong>Situation:</strong> a real ${esc(sk[0])} project from your resume — name the team and the stakes.</li>
-      <li><strong>Task:</strong> what you, as the ${esc(p.role)} on the hook, were responsible for.</li>
-      <li><strong>Action:</strong> 3–4 concrete steps using the tools you know (${esc(sk.slice(0, 3).join(", "))}).</li>
-      <li><strong>Result:</strong> one number your ${comp ? esc(comp.name) + " " : ""}interviewer will remember.</li>
+      <li><strong>Situation:</strong> ${esc(block.situation)}</li>
+      <li><strong>Task:</strong> ${esc(block.task)}</li>
+      <li><strong>Action:</strong> ${esc(block.action)}</li>
+      <li><strong>Result:</strong> ${esc(block.result)}</li>
     </ul>`;
+}
+
+let coachingBlockCache = null;
+function invalidateCoachingBlock() { coachingBlockCache = null; }
+
+async function getCoachingBlockHtml() {
+  if (!currentUser) return renderCoachingBlockHtml(null);
+  if (coachingBlockCache) return coachingBlockCache;
+  try {
+    const block = await Api.getCoachingBlock();
+    coachingBlockCache = renderCoachingBlockHtml(block);
+  } catch (ex) {
+    if (isAuthExpired(ex)) { handleSessionExpired(); return renderCoachingBlockHtml(null); }
+    coachingBlockCache = renderCoachingBlockHtml({ hasProfile: false });
+  }
+  return coachingBlockCache;
 }
 
 /* Reset the app's defaults to match (or forget) the signed-in user's preferences. */
 function applyProfileDefaults() {
   currentSection = "all";
-  if (currentUser && currentUser.profile) {
-    currentDomain = currentUser.profile.domain;
-    currentLevel = currentUser.profile.level;
+  if (currentUser && currentProfile) {
+    currentDomain = currentProfile.domain;
+    currentLevel = currentProfile.level;
   } else {
     currentDomain = "behavioral";
     currentLevel = "all";
   }
   $("#levelSelect").value = currentLevel;
   const note = $("#prepFriendly");
-  if (currentUser && currentUser.profile) {
-    const dLabel = ((DOMAINS.find((d) => d.id === currentUser.profile.domain) || {}).label || "").split(" (")[0];
+  if (currentUser && currentProfile) {
+    const dLabel = ((DOMAIN_LIST.find((d) => d.id === currentProfile.domain) || {}).label || "").split(" (")[0];
     note.hidden = false;
     note.innerHTML = `You've got this, ${esc(firstName())}! 💪 We've queued up <strong>${esc(dLabel)}</strong> questions at your level, plus <strong>technical questions built from your resume</strong>. Use the focus areas to switch between technical, behavioural, and leadership practice.`;
   } else if (currentUser) {
@@ -376,14 +360,14 @@ function applyProfileDefaults() {
     note.hidden = true;
   }
   renderChips();
-  renderQuestions();
-  renderCompanyGrid();
 }
 
 // ---------- Home: domain strip ----------
-$("#domainStrip").innerHTML = DOMAINS.map(
-  (d) => `<button class="domain-pill" data-domain="${d.id}">${esc(d.label)}</button>`
-).join("");
+function renderDomainStrip() {
+  $("#domainStrip").innerHTML = DOMAIN_LIST.map(
+    (d) => `<button class="domain-pill" data-domain="${d.id}">${esc(d.label)}</button>`
+  ).join("");
+}
 $("#domainStrip").addEventListener("click", (e) => {
   const pill = e.target.closest(".domain-pill");
   if (!pill) return;
@@ -399,45 +383,25 @@ let currentLevel = "all";
 let currentSection = "all";
 
 function renderChips() {
-  $("#domainChips").innerHTML = DOMAINS.map(
+  $("#domainChips").innerHTML = DOMAIN_LIST.map(
     (d) => `<button class="chip-btn ${d.id === currentDomain ? "active" : ""}" data-domain="${d.id}">${esc(d.label)}</button>`
   ).join("");
-  $("#sectionChips").innerHTML = SECTIONS.map(
+  $("#sectionChips").innerHTML = SECTION_LIST.map(
     (s) => `<button class="chip-btn ${s.id === currentSection ? "active" : ""}" data-section="${s.id}">${esc(s.label)}</button>`
   ).join("");
 }
 
-/* Technical questions generated from the skills on the user's resume. */
-function buildResumeQuestions() {
-  const p = currentUser.profile;
-  const out = [];
-  for (const skill of p.skills) {
-    if (out.length >= 6) break;
-    const bank = SKILL_QUESTIONS[skill];
-    if (bank) {
-      bank.forEach((q) => { if (out.length < 6) out.push({ ...q, type: "technical", level: p.level }); });
-    } else if (skill.includes(" ")) {
-      out.push({
-        q: `Tell me about your most impactful ${skill} work.`,
-        covers: [`The business problem your ${skill} work solved`, "Your specific role and the key decisions you made", "A measurable result — and what you'd do differently now"],
-        pitfall: "Describing tasks instead of impact — always land on the outcome.",
-        type: "technical", level: p.level
-      });
-    }
-  }
-  return out;
-}
-
-function questionCardHTML(q, domainTag, mine) {
+function questionCardHTML(q, domainTag, coachBlockHtml) {
+  const mine = q.fromResume;
   return `
     <div class="q-card">
       <button class="q-head" aria-expanded="false">
         <span class="q-tags">
           <span class="tag ${mine ? "tag-mine" : "tag-domain"}">${mine ? "⭐ From your resume" : esc(domainTag)}</span>
           <span class="tag tag-type">${esc(q.type)}</span>
-          <span class="tag tag-${q.level}">${q.level}</span>
+          <span class="tag tag-${q.level}">${esc(q.level)}</span>
         </span>
-        <span class="q-text">${esc(q.q)}</span>
+        <span class="q-text">${esc(q.text)}</span>
         <span class="q-caret">▾</span>
       </button>
       <div class="q-body">
@@ -445,35 +409,42 @@ function questionCardHTML(q, domainTag, mine) {
         <ul>${q.covers.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
         <h5>Common pitfall</h5>
         <p>${esc(q.pitfall)}</p>
-        ${personalBlock()}
+        ${coachBlockHtml}
         <div class="q-practice">
-          <button type="button" class="btn btn-ghost btn-small" data-say="${esc(q.q)}">🔊 Listen</button>
-          <a class="btn btn-primary btn-small" href="#/answer-coach" data-link data-practice="${esc(q.q)}">🎤 Practice with mic →</a>
+          <button type="button" class="btn btn-ghost btn-small" data-say="${esc(q.text)}">🔊 Listen</button>
+          <a class="btn btn-primary btn-small" href="#/answer-coach" data-link data-practice="${esc(q.text)}">🎤 Practice with mic →</a>
         </div>
       </div>
     </div>`;
 }
 
-function renderQuestions() {
-  // when focusing on a section, general behavioural-pool questions count for every domain
-  const domainOk = (q) => q.domain === currentDomain || (currentSection !== "all" && q.domain === "behavioral");
-  const sectionOk = (q) => currentSection === "all" || q.type === currentSection;
-  let levelRelaxed = false;
-  let list = QUESTIONS.filter((q) => domainOk(q) && sectionOk(q) && (currentLevel === "all" || q.level === currentLevel));
-  if (!list.length && currentSection !== "all") {
-    list = QUESTIONS.filter((q) => domainOk(q) && sectionOk(q));
-    levelRelaxed = list.length > 0;
+async function renderQuestions() {
+  $("#questionList").innerHTML = loadingCard("Finding the right questions for you…");
+  $("#qCount").textContent = "";
+
+  let result;
+  try {
+    result = await Api.getQuestions(currentDomain, currentLevel, currentSection);
+  } catch (ex) {
+    if (isAuthExpired(ex)) return handleSessionExpired();
+    $("#questionList").innerHTML = errorCard(ex.message);
+    return;
   }
-  const mine = (currentUser && currentUser.profile && (currentSection === "all" || currentSection === "technical"))
-    ? buildResumeQuestions() : [];
-  const total = list.length + mine.length;
+
+  const { questions, levelRelaxed, fromResumeCount } = result;
+  const total = questions.length;
   $("#qCount").textContent = total
-    ? `${total} question${total === 1 ? "" : "s"}${currentUser ? ` picked for you, ${firstName()}` : ""}${mine.length ? ` — ${mine.length} built from your resume ⭐` : ""}${levelRelaxed ? " (showing all levels for this focus area)" : ""}`
+    ? `${total} question${total === 1 ? "" : "s"}${currentUser ? ` picked for you, ${firstName()}` : ""}${fromResumeCount ? ` — ${fromResumeCount} built from your resume ⭐` : ""}${levelRelaxed ? " (showing all levels for this focus area)" : ""}`
     : "";
-  const domainLabel = ((DOMAINS.find((d) => d.id === currentDomain) || {}).label || "").split(" (")[0];
-  $("#questionList").innerHTML = total
-    ? mine.map((q) => questionCardHTML(q, "", true)).join("") + list.map((q) => questionCardHTML(q, domainLabel, false)).join("")
-    : `<div class="placeholder-box"><p>Nothing in this focus area for this domain yet — try another combination. You're covering great ground! 💛</p></div>`;
+
+  if (!total) {
+    $("#questionList").innerHTML = `<div class="placeholder-box"><p>Nothing in this focus area for this domain yet — try another combination. You're covering great ground! 💛</p></div>`;
+    return;
+  }
+
+  const domainLabel = ((DOMAIN_LIST.find((d) => d.id === currentDomain) || {}).label || "").split(" (")[0];
+  const coachBlock = await getCoachingBlockHtml();
+  $("#questionList").innerHTML = questions.map((q) => questionCardHTML(q, domainLabel, coachBlock)).join("");
 }
 
 $("#sectionChips").addEventListener("click", (e) => {
@@ -573,7 +544,6 @@ $("#micBtn").addEventListener("click", () => {
   recog.onend = () => {
     listening = false;
     $("#micBtn").classList.remove("recording");
-    // keep an error message if one was just shown; otherwise confirm the stop
     if ($("#voiceStatus").classList.contains("rec"))
       setVoiceStatus("Recording stopped. Review your answer below, then click Analyze My Answer.");
   };
@@ -586,24 +556,42 @@ $("#readQBtn").addEventListener("click", () => {
 });
 
 // ---------- Company Prep ----------
-function renderCompanyGrid() {
-  const prefs = (currentUser && currentUser.profile && currentUser.profile.companies) || [];
-  const sorted = [...COMPANIES].sort((a, b) => prefs.includes(b.id) - prefs.includes(a.id));
-  $("#companyGrid").innerHTML = sorted.map((c) => `
-    <button type="button" class="company-card${prefs.includes(c.id) ? " preferred" : ""}" data-company="${c.id}">
-      ${prefs.includes(c.id) ? '<span class="target-badge">⭐ Your target</span>' : ""}
+async function renderCompanyGrid() {
+  $("#companyGrid").innerHTML = loadingCard("Loading companies…");
+  let companies;
+  try {
+    companies = await Api.getCompanies();
+  } catch (ex) {
+    if (isAuthExpired(ex)) return handleSessionExpired();
+    $("#companyGrid").innerHTML = errorCard(ex.message);
+    return;
+  }
+  $("#companyGrid").innerHTML = companies.map((c) => `
+    <button type="button" class="company-card${c.isTarget ? " preferred" : ""}" data-company="${c.id}">
+      ${c.isTarget ? '<span class="target-badge">⭐ Your target</span>' : ""}
       <span class="company-emoji">${c.emoji}</span>
       <h3>${esc(c.name)}</h3>
       <span class="company-ind">${esc(c.industry)}</span>
     </button>`).join("");
 }
 
-function renderCompanyDetail(id) {
-  const c = COMPANIES.find((x) => x.id === id);
-  if (!c) return;
+async function renderCompanyDetail(id) {
   $("#companyHome").hidden = true;
   const detail = $("#companyDetail");
   detail.hidden = false;
+  detail.innerHTML = loadingCard("Loading company details…");
+
+  let data;
+  try {
+    data = await Api.getCompany(id);
+  } catch (ex) {
+    if (isAuthExpired(ex)) return handleSessionExpired();
+    detail.innerHTML = errorCard(ex.message);
+    return;
+  }
+
+  const c = data.company;
+  const coachBlock = await getCoachingBlockHtml();
   detail.innerHTML = `
     <button type="button" class="btn btn-ghost btn-small" id="companyBack">← All companies</button>
     <div class="company-head">
@@ -621,19 +609,19 @@ function renderCompanyDetail(id) {
     </div>
     <div class="result-card">
       <h3>❓ Questions they actually ask</h3>
-      <div class="question-list">${c.questions.map((q) => `
+      <div class="question-list">${data.questions.map((q) => `
         <div class="q-card">
           <button class="q-head" aria-expanded="false">
-            <span class="q-text">${esc(q.q)}</span>
+            <span class="q-text">${esc(q.text)}</span>
             <span class="q-caret">▾</span>
           </button>
           <div class="q-body">
             <h5>How to approach it</h5>
             <p>${esc(q.tip)}</p>
-            ${personalBlock()}
+            ${coachBlock}
             <div class="q-practice">
-              <button type="button" class="btn btn-ghost btn-small" data-say="${esc(q.q)}">🔊 Listen</button>
-              <a class="btn btn-primary btn-small" href="#/answer-coach" data-link data-practice="${esc(q.q)}">🎤 Practice with mic →</a>
+              <button type="button" class="btn btn-ghost btn-small" data-say="${esc(q.text)}">🔊 Listen</button>
+              <a class="btn btn-primary btn-small" href="#/answer-coach" data-link data-practice="${esc(q.text)}">🎤 Practice with mic →</a>
             </div>
           </div>
         </div>`).join("")}</div>
@@ -658,236 +646,168 @@ $("#companyDetail").addEventListener("click", (e) => {
   }
 });
 
+// ---------- Samples (fetched once, cached) ----------
+let samplesCache = null;
+async function loadSamples() {
+  if (!samplesCache) samplesCache = await Api.getSamples();
+  return samplesCache;
+}
+
 // ---------- Answer Coach ----------
-function analyzeAnswer() {
-  const text = $("#answerText").value.trim();
+async function analyzeAnswer() {
+  const question = $("#answerQuestion").value.trim();
+  const answer = $("#answerText").value.trim();
   const out = $("#answerResults");
-  if (text.split(/\s+/).filter(Boolean).length < 15) {
-    out.innerHTML = `<div class="result-card"><h3>🙂 Let's hear a bit more</h3><p style="color:var(--ink-soft);font-size:14px">${currentUser ? esc(firstName()) + ", give" : "Give"} the coach a few sentences to work with (15+ words). Aim for 45–90 seconds of speaking time — roughly 100–220 words. You've got this!</p></div>`;
+  out.innerHTML = loadingCard("Analyzing your answer…");
+
+  let r;
+  try {
+    r = await Api.analyzeAnswer(question, answer);
+  } catch (ex) {
+    if (isAuthExpired(ex)) return handleSessionExpired();
+    out.innerHTML = errorCard(ex.message);
     return;
   }
 
-  const lower = text.toLowerCase();
-  const words = tokenize(text);
-  const wordCount = text.split(/\s+/).filter(Boolean).length;
-
-  const star = {
-    situation: { hit: /\b(at|in|during|when i|while|my (last|previous|current) (role|job|company)|our (team|client|company)|we (had|were|faced))\b/.test(lower), label: "Situation", tip: "Open with brief context: where you were, and what the challenge was." },
-    task: { hit: /\b(my (task|job|goal|responsibility|role) was|i was (asked|responsible|tasked|assigned)|needed to|had to|goal was|objective)\b/.test(lower), label: "Task", tip: "State what YOU specifically were responsible for achieving." },
-    action: { hit: /\b(i (started|built|led|created|designed|analyzed|organized|implemented|reached|met|redesigned|set up|proposed|decided|developed|wrote|presented|negotiated|traced|reviewed|automated|launched))\b/.test(lower), label: "Action", tip: "Describe the specific steps you took — use 'I', not 'we'." },
-    result: { hit: /\b(as a result|resulted in|which led to|improved|increased|reduced|saved|grew|achieved|delivered|from \d|to \d|by \d|renewed|won|award)\b/.test(lower), label: "Result", tip: "End with the measurable outcome. Numbers make results credible." }
-  };
-  const starHits = Object.values(star).filter((s) => s.hit).length;
-
-  const hasNumbers = /\d/.test(text);
-  const numberCount = (text.match(/\d+(?:[.,]\d+)?%?/g) || []).length;
-  const fillers = WEAK_PHRASES.filter((p) => lower.includes(p));
-  const verbs = ACTION_VERBS.filter((v) => new RegExp("\\b" + v + "\\b").test(lower));
-  const iCount = (lower.match(/\bi\b/g) || []).length;
-  const weCount = (lower.match(/\bwe\b/g) || []).length;
-  const lengthOk = wordCount >= 80 && wordCount <= 260;
-
-  const structureScore = Math.round((starHits / 4) * 100);
-  const impactScore = Math.min(100, (hasNumbers ? 45 : 0) + Math.min(numberCount, 4) * 10 + Math.min(verbs.length, 3) * 5);
-  const deliveryScore = Math.max(0, 100 - fillers.length * 15 - (iCount < weCount ? 20 : 0) - (lengthOk ? 0 : 15));
-  const overall = Math.round(structureScore * 0.45 + impactScore * 0.3 + deliveryScore * 0.25);
-
-  const nm = currentUser ? firstName() : "";
-  const verdict =
-    overall >= 80 ? ["Interview-ready! 🎉", `${nm ? nm + ", this" : "This"} answer is well structured and credible — walk in with stories like this and you'll do great. Just polish the delivery.`] :
-    overall >= 55 ? ["Good foundation 💪", `${nm ? "Nice work, " + nm + " — the" : "The"} core story works. Tighten the structure and add a number or two, and this becomes a winner.`] :
-                    ["A solid start 🌱", `${nm ? "Don't worry, " + nm + " — you" : "You"} have the raw material. Restructure around STAR and add specifics; the suggestions below will get you there.`];
-
-  const tips = [];
-  Object.values(star).forEach((s) => { if (!s.hit) tips.push(`Add the ${s.label}: ${s.tip}`); });
-  if (!hasNumbers) tips.push("Quantify your impact — add at least one number (%, $, time saved, team size).");
-  if (fillers.length) tips.push(`Cut weak phrases: ${fillers.slice(0, 4).map((f) => `"${f}"`).join(", ")}. They undercut confidence.`);
-  if (iCount < weCount) tips.push(`You say "we" more than "I" (${weCount} vs ${iCount}). Interviewers hire YOU — own your contribution.`);
-  if (wordCount > 260) tips.push(`At ${wordCount} words this runs long (~${Math.round(wordCount / 140)} min). Trim to 100–220 words.`);
-  if (wordCount < 80) tips.push(`At ${wordCount} words this is thin. Expand the Action and Result to 100–220 words.`);
-  if (verbs.length < 2) tips.push("Use stronger action verbs: led, delivered, reduced, launched, negotiated.");
-  if (!tips.length) tips.push("Rehearse it out loud 3 times — aim for natural delivery, not memorization.");
-
-  // preference-aware coaching
-  if (currentUser && currentUser.profile) {
-    const p = currentUser.profile;
-    if (p.skills.length && !p.skills.some((s) => lower.includes(s)))
-      tips.push(`None of your headline skills (${p.skills.slice(0, 3).join(", ")}) appear in this answer — naming your tools makes the story concrete for a ${p.role} interview.`);
-    p.companies.slice(0, 2).forEach((id) => {
-      const c = COMPANIES.find((x) => x.id === id);
-      if (c) tips.push(`For ${c.name}: ${c.tips[0]}`);
-    });
+  if (r.tooShort) {
+    out.innerHTML = `<div class="result-card"><h3>${esc(r.verdictTitle)}</h3><p style="color:var(--ink-soft);font-size:14px">${esc(r.verdictBody)}</p></div>`;
+    return;
   }
 
   out.innerHTML = `
     <div class="result-card">
       <div class="score-hero">
-        ${gaugeHTML(overall, "Answer Score")}
-        <div class="score-verdict"><h4>${verdict[0]}</h4><p>${verdict[1]}</p></div>
+        ${gaugeHTML(r.overall, "Answer Score")}
+        <div class="score-verdict"><h4>${esc(r.verdictTitle)}</h4><p>${esc(r.verdictBody)}</p></div>
       </div>
     </div>
     <div class="result-card">
       <h3>📐 Score breakdown</h3>
-      ${barHTML("Structure (STAR)", structureScore)}
-      ${barHTML("Impact & evidence", impactScore)}
-      ${barHTML("Delivery & confidence", deliveryScore)}
+      ${barHTML("Structure (STAR)", r.structureScore)}
+      ${barHTML("Impact & evidence", r.impactScore)}
+      ${barHTML("Delivery & confidence", r.deliveryScore)}
     </div>
     <div class="result-card">
       <h3>⭐ STAR structure</h3>
       <div class="star-grid">
-        ${Object.values(star).map((s) => `
+        ${r.star.map((s) => `
           <div class="star-cell ${s.hit ? "hit" : "miss"}">
-            <h6>${s.hit ? "✓" : "✗"} ${s.label}</h6>
-            <p>${s.hit ? "Detected in your answer." : esc(s.tip)}</p>
+            <h6>${s.hit ? "✓" : "✗"} ${esc(s.label)}</h6>
+            <p>${esc(s.tip)}</p>
           </div>`).join("")}
       </div>
     </div>
     <div class="result-card">
       <h3>💡 Suggestions</h3>
-      <ul class="tip-list">${tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+      <ul class="tip-list">${r.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
     </div>`;
 }
 
 $("#analyzeAnswerBtn").addEventListener("click", analyzeAnswer);
-$("#sampleAnswerBtn").addEventListener("click", () => {
+$("#sampleAnswerBtn").addEventListener("click", async () => {
+  const s = await loadSamples();
   $("#answerQuestion").value = "Tell me about a time you handled a difficult client.";
-  $("#answerText").value = SAMPLE_ANSWER;
+  $("#answerText").value = s.answer;
   analyzeAnswer();
 });
 
 // ---------- ATS Score ----------
-function sectionChecks(resume) {
-  const lower = resume.toLowerCase();
-  return [
-    { label: "Contact email found", ok: /[\w.+-]+@[\w-]+\.[a-z]{2,}/i.test(resume) },
-    { label: "Phone number found", ok: /(\+?\d[\d\s().-]{8,}\d)/.test(resume) },
-    { label: "Professional summary / objective section", ok: /(summary|objective|profile|about me)/.test(lower) },
-    { label: "Work experience section", ok: /(experience|employment|work history|career history)/.test(lower) },
-    { label: "Education section", ok: /(education|degree|university|college|b\.?tech|b\.?com|b\.?sc|mba|bachelor|master)/.test(lower) },
-    { label: "Skills section", ok: /(skills|competencies|technologies|tools)/.test(lower) },
-    { label: "Uses bullet points", ok: /(^|\n)\s*[-•*]/.test(resume) },
-    { label: "Contains measurable results (numbers/%)", ok: /\d+\s*%|\$\s*\d|\d+\s*(hours|users|clients|customers|projects|people|team)/i.test(resume) }
-  ];
-}
-
-function analyzeATS() {
+async function analyzeATS() {
   const resume = $("#atsResume").value.trim();
   const jd = $("#atsJd").value.trim();
   const out = $("#atsResults");
-  if (resume.length < 100 || jd.length < 80) {
-    out.innerHTML = `<div class="result-card"><h3>🙂 Almost ready</h3><p style="color:var(--ink-soft);font-size:14px">Paste your full resume text and the complete job description and we'll take it from there. (Tip: "Load Sample Data" shows how it works.)</p></div>`;
+  out.innerHTML = loadingCard("Scoring your resume against the job description…");
+
+  let r;
+  try {
+    r = await Api.scoreAts(resume, jd);
+  } catch (ex) {
+    if (isAuthExpired(ex)) return handleSessionExpired();
+    out.innerHTML = errorCard(ex.message);
     return;
   }
 
-  const keywords = extractKeywords(jd);
-  const { matched, missing, pct } = matchKeywords(resume, keywords);
-  const checks = sectionChecks(resume);
-  const checksPct = Math.round((checks.filter((c) => c.ok).length / checks.length) * 100);
-
-  const wordCount = resume.split(/\s+/).length;
-  const lengthOk = wordCount >= 250 && wordCount <= 1100;
-  const formatPct = lengthOk ? 100 : 60;
-
-  const overall = Math.round(pct * 0.6 + checksPct * 0.28 + formatPct * 0.12);
-  const nm = currentUser ? firstName() : "";
-  const verdict =
-    overall >= 75 ? ["Strong match! 🎉", `${nm ? "Great news, " + nm + " — your" : "Your"} resume should sail past most ATS filters for this role. A few final polish items below.`] :
-    overall >= 50 ? ["Almost there 💪", `${nm ? nm + ", you're" : "You're"} close — add the missing keywords that are genuinely true for you and you'll clear the bar.`] :
-                    ["Fixable gaps 🌱", `${nm ? "Don't be discouraged, " + nm + " — ATS" : "ATS"} scores respond fast to targeted edits. Work through the list below and re-run; you'll see the number climb.`];
+  if (r.needsMoreText) {
+    out.innerHTML = `<div class="result-card"><h3>${esc(r.verdictTitle)}</h3><p style="color:var(--ink-soft);font-size:14px">${esc(r.verdictBody)}</p></div>`;
+    return;
+  }
 
   out.innerHTML = `
     <div class="result-card">
       <div class="score-hero">
-        ${gaugeHTML(overall, "ATS Score")}
-        <div class="score-verdict"><h4>${verdict[0]}</h4><p>${verdict[1]}</p></div>
+        ${gaugeHTML(r.overall, "ATS Score")}
+        <div class="score-verdict"><h4>${esc(r.verdictTitle)}</h4><p>${esc(r.verdictBody)}</p></div>
       </div>
     </div>
     <div class="result-card">
       <h3>📐 Score breakdown</h3>
-      ${barHTML("Keyword match (60% weight)", pct)}
-      ${barHTML("Resume sections (28% weight)", checksPct)}
-      ${barHTML(`Length — ${wordCount} words (12% weight)`, formatPct)}
+      ${barHTML("Keyword match (60% weight)", r.keywordPct)}
+      ${barHTML("Resume sections (28% weight)", r.sectionPct)}
+      ${barHTML(`Length — ${r.wordCount} words (12% weight)`, r.formatPct)}
     </div>
     <div class="result-card">
-      <h3>✅ Matched keywords (${matched.length})</h3>
-      <div class="chip-wrap">${matched.length ? matched.map((k) => `<span class="chip chip-good">${esc(k)}</span>`).join("") : '<span class="chip chip-neutral">None found</span>'}</div>
+      <h3>✅ Matched keywords (${r.matched.length})</h3>
+      <div class="chip-wrap">${r.matched.length ? r.matched.map((k) => `<span class="chip chip-good">${esc(k)}</span>`).join("") : '<span class="chip chip-neutral">None found</span>'}</div>
     </div>
     <div class="result-card">
-      <h3>❌ Missing keywords (${missing.length})</h3>
-      <div class="chip-wrap">${missing.length ? missing.map((k) => `<span class="chip chip-bad">${esc(k)}</span>`).join("") : '<span class="chip chip-good">Nothing missing — great coverage!</span>'}</div>
-      ${missing.length ? '<p style="font-size:13px;color:var(--ink-faint);margin-top:12px">Only add keywords that are genuinely true for you — then head to the <a href="#/resume-tailor" data-link>Resume Tailor</a> for help working them in.</p>' : ""}
+      <h3>❌ Missing keywords (${r.missing.length})</h3>
+      <div class="chip-wrap">${r.missing.length ? r.missing.map((k) => `<span class="chip chip-bad">${esc(k)}</span>`).join("") : '<span class="chip chip-good">Nothing missing — great coverage!</span>'}</div>
+      ${r.missing.length ? '<p style="font-size:13px;color:var(--ink-faint);margin-top:12px">Only add keywords that are genuinely true for you — then head to the <a href="#/resume-tailor" data-link>Resume Tailor</a> for help working them in.</p>' : ""}
     </div>
     <div class="result-card">
       <h3>🧾 Section & format checks</h3>
-      <ul class="check-list">${checks.map((c) => `<li><span class="check-ico ${c.ok ? "ok" : "no"}">${c.ok ? "✓" : "✗"}</span>${esc(c.label)}</li>`).join("")}</ul>
+      <ul class="check-list">${r.checks.map((c) => `<li><span class="check-ico ${c.ok ? "ok" : "no"}">${c.ok ? "✓" : "✗"}</span>${esc(c.label)}</li>`).join("")}</ul>
     </div>`;
 }
 
 $("#analyzeAtsBtn").addEventListener("click", analyzeATS);
-$("#sampleAtsBtn").addEventListener("click", () => {
-  $("#atsResume").value = SAMPLE_RESUME;
-  $("#atsJd").value = SAMPLE_JD;
+$("#sampleAtsBtn").addEventListener("click", async () => {
+  const s = await loadSamples();
+  $("#atsResume").value = s.resume;
+  $("#atsJd").value = s.jobDescription;
   analyzeATS();
 });
 
 // ---------- Resume Tailor ----------
-function guessRoleTitle(jd) {
-  const firstLine = jd.split("\n").map((l) => l.trim()).find((l) => l.length > 3) || "";
-  return firstLine.split(/[—–|-]/)[0].trim().slice(0, 60) || "the target role";
-}
-
-function tailorResume() {
+async function tailorResume() {
   const resume = $("#tailorResume").value.trim();
   const jd = $("#tailorJd").value.trim();
   const out = $("#tailorResults");
-  if (resume.length < 100 || jd.length < 80) {
-    out.innerHTML = `<div class="result-card"><h3>⚠️ More text needed</h3><p style="color:var(--ink-soft);font-size:14px">Paste your full resume and the target job description to generate a tailoring plan. (Tip: use "Load Sample Data".)</p></div>`;
+  out.innerHTML = loadingCard("Building your tailoring plan…");
+
+  let r;
+  try {
+    r = await Api.tailorResume(resume, jd);
+  } catch (ex) {
+    if (isAuthExpired(ex)) return handleSessionExpired();
+    out.innerHTML = errorCard(ex.message);
     return;
   }
 
-  const keywords = extractKeywords(jd);
-  const { matched, missing } = matchKeywords(resume, keywords);
-  const role = guessRoleTitle(jd);
-  const topMissing = missing.slice(0, 8);
-  const yearsMatch = resume.match(/(\d+)\+?\s*years/i);
-  const years = yearsMatch ? yearsMatch[1] + "+ years" : "proven";
-
-  const bullets = topMissing.slice(0, 5).map((kw, i) => {
-    const templates = [
-      `Applied ${kw} to [specific project] — [quantified outcome, e.g. reduced X by 20%]`,
-      `Collaborated with [team] using ${kw} to deliver [result] ahead of schedule`,
-      `Developed expertise in ${kw} through [project/certification], applying it to [business problem]`
-    ];
-    return templates[i % templates.length];
-  });
-
-  const summary = `${years} of experience in ${matched.slice(0, 3).join(", ") || "your field"}, now targeting ${role}. Track record of delivering measurable results through ${matched.slice(3, 5).join(" and ") || "hands-on execution"}, with growing depth in ${topMissing.slice(0, 2).join(" and ") || "the role's core skills"}.`;
+  if (r.needsMoreText) {
+    out.innerHTML = `<div class="result-card"><h3>⚠️ More text needed</h3><p style="color:var(--ink-soft);font-size:14px">Paste your full resume and the target job description to generate a tailoring plan. (Tip: use "Load Sample Data".)</p></div>`;
+    return;
+  }
 
   out.innerHTML = `
     <div class="result-card">
       <h3>🎯 Priority keywords to add</h3>
       <p style="font-size:14px;color:var(--ink-soft);margin-bottom:12px">These appear prominently in the JD but not in your resume. Weave them into your experience bullets and skills section — only where they're genuinely true.</p>
-      <div class="chip-wrap">${topMissing.length ? topMissing.map((k, i) => `<span class="chip ${i < 3 ? "chip-bad" : "chip-neutral"}">${i + 1}. ${esc(k)}</span>`).join("") : '<span class="chip chip-good">Your resume already covers the JD keywords well!</span>'}</div>
+      <div class="chip-wrap">${r.priorityKeywords.length ? r.priorityKeywords.map((k, i) => `<span class="chip ${i < 3 ? "chip-bad" : "chip-neutral"}">${i + 1}. ${esc(k)}</span>`).join("") : '<span class="chip chip-good">Your resume already covers the JD keywords well!</span>'}</div>
     </div>
     <div class="result-card">
       <h3>✍️ Suggested bullet templates</h3>
       <p style="font-size:14px;color:var(--ink-soft);margin-bottom:8px">Adapt these to your real experience — replace the [brackets] with your specifics:</p>
-      ${bullets.length ? bullets.map((b) => `<div class="copy-block">• ${esc(b)}</div>`).join("") : '<p style="font-size:14px;color:var(--ink-soft)">No gaps to bridge — focus on quantifying your existing bullets instead.</p>'}
+      ${r.bullets.length ? r.bullets.map((b) => `<div class="copy-block">• ${esc(b)}</div>`).join("") : '<p style="font-size:14px;color:var(--ink-soft)">No gaps to bridge — focus on quantifying your existing bullets instead.</p>'}
     </div>
     <div class="result-card">
       <h3>📄 Tailored summary draft</h3>
-      <div class="copy-block" id="summaryBlock">${esc(summary)}</div>
+      <div class="copy-block" id="summaryBlock">${esc(r.summary)}</div>
       <button class="btn btn-ghost copy-btn" id="copySummaryBtn">Copy to clipboard</button>
     </div>
     <div class="result-card">
       <h3>💡 Tailoring checklist</h3>
-      <ul class="tip-list">
-        <li>Mirror the JD's job title in your summary if your experience honestly supports it.</li>
-        <li>Reorder your skills section so JD-matching skills (${matched.slice(0, 4).map(esc).join(", ") || "core skills"}) come first.</li>
-        <li>Quantify every bullet — numbers survive both ATS parsing and recruiter skimming.</li>
-        <li>Keep formatting simple: no tables, columns, or images — ATS parsers often mangle them.</li>
-        <li>Re-run the <a href="#/ats-score" data-link>ATS Score</a> after editing to confirm you've closed the gap.</li>
-      </ul>
+      <ul class="tip-list">${r.checklist.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
     </div>`;
 
   const copyBtn = $("#copySummaryBtn");
@@ -900,17 +820,37 @@ function tailorResume() {
 }
 
 $("#tailorBtn").addEventListener("click", tailorResume);
-$("#sampleTailorBtn").addEventListener("click", () => {
-  $("#tailorResume").value = SAMPLE_RESUME;
-  $("#tailorJd").value = SAMPLE_JD;
+$("#sampleTailorBtn").addEventListener("click", async () => {
+  const s = await loadSamples();
+  $("#tailorResume").value = s.resume;
+  $("#tailorJd").value = s.jobDescription;
   tailorResume();
 });
 
 // ---------- Init ----------
-$("#year").textContent = new Date().getFullYear();
-loadSession();
-buildOnboardingControls();
-prefillOnboarding();
-updateAuthUI();
-applyProfileDefaults(); // renders question chips, question list, and company grid
-navigate();
+let DOMAIN_LIST = [];
+let SECTION_LIST = [];
+let COMPANY_LIST = [];
+
+async function init() {
+  $("#year").textContent = new Date().getFullYear();
+
+  try {
+    [DOMAIN_LIST, SECTION_LIST, COMPANY_LIST] = await Promise.all([
+      Api.getDomains(), Api.getSections(), Api.getCompanies()
+    ]);
+  } catch {
+    $("#prepFriendly").hidden = false;
+    $("#prepFriendly").innerHTML = `🙁 Can't reach the MentorDesk server right now. Make sure the API is running, then refresh the page.`;
+  }
+
+  renderDomainStrip();
+  buildOnboardingControls();
+  await initSession();
+  prefillOnboarding();
+  updateAuthUI();
+  applyProfileDefaults();
+  navigate();
+}
+
+init();
