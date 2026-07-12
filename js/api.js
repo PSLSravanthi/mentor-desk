@@ -2,7 +2,7 @@
 
 const API_BASE = (() => {
   const host = location.hostname || "localhost";
-  return `http://${host}:5210/api`;
+  return `https://${host}:7210/api`;
 })();
 
 const TOKEN_KEY = "md_token";
